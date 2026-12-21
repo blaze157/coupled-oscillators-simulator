@@ -14,6 +14,13 @@ button:hover{background:#2c3542}
 button.active{background:#2f6fb3;border-color:#5a9ce0;color:#fff}
 input[type=range]{width:110px;accent-color:#2f6fb3;cursor:pointer}
 .rangeVal{font-size:12px;color:#8fa1b8;min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
+#ctxMenu{position:fixed;z-index:7;background:#1b2028;border:1px solid #3a4556;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.5);padding:8px 10px;min-width:250px}
+#ctxMenu[hidden]{display:none}
+#ctxTitle{font-size:12px;font-weight:600;color:#e8a33d;padding:0 2px 6px;border-bottom:1px solid #2a303a;margin-bottom:6px}
+#ctxMenu label{padding:3px 2px}
+#ctxMenu input[type=range]{flex:1;min-width:90px}
+#ctxDelete{width:100%;margin-top:6px;background:#4a2530;border-color:#6d3242}
+#ctxDelete:hover{background:#5d2d3b}
 label{font-size:13px;color:#9fb0c6;display:flex;align-items:center;gap:5px}
 #status{margin-left:auto;font-size:12px;color:#8fa1b8;max-width:44vw;text-align:right;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 @media (max-width:900px){#toolbar{padding:6px 8px;gap:8px}button{padding:10px 14px;font-size:14px}#status{margin-left:0;order:10;flex-basis:100%;max-width:none;text-align:left}}
@@ -26,20 +33,70 @@ label{font-size:13px;color:#9fb0c6;display:flex;align-items:center;gap:5px}
   <button id="clearBtn" title="Remove all masses (C — asks to confirm)">Clear</button>
   <button id="resetBtn" title="Reset pan &amp; zoom (R)">Reset view</button>
   <label title="Number of masses in the chain (0–8). The T_beat readout applies to two-mass chains only">Masses <input id="nInput" type="range" min="0" max="8" step="1" value="2"><span class="rangeVal" id="nVal"></span></label>
-  <label title="Mass of each block (kg) — applies to every mass">Mass (all) <input id="massInput" type="range" min="0.1" max="5" step="0.1" value="1"><span class="rangeVal" id="massVal"></span></label>
+  <label title="Sets every mass (kg) — for individual weights, right-click a mass (long-press on touch)">Mass (all) <input id="massInput" type="range" min="0.1" max="5" step="0.1" value="1"><span class="rangeVal" id="massVal"></span></label>
   <label title="Spring constant of the two wall springs (N/m) — each end mass hangs off a wall spring">Wall spring k <input id="kInput" type="range" min="0.5" max="25" step="0.5" value="8"><span class="rangeVal" id="kVal"></span></label>
-  <label title="Spring constant of the coupling springs between neighbouring masses (N/m). 0 = independent oscillators">Coupling kc <input id="kcInput" type="range" min="0" max="10" step="0.1" value="3"><span class="rangeVal" id="kcVal"></span></label>
+  <label title="Sets every coupling spring (N/m) — for individual spring rates, right-click a mass (long-press on touch). 0 = independent oscillators">Coupling kc <input id="kcInput" type="range" min="0" max="10" step="0.1" value="3"><span class="rangeVal" id="kcVal"></span></label>
   <label title="Viscous damping (1/s) — bleeds mechanical energy away">Damping <input id="dampInput" type="range" min="0" max="0.5" step="0.01" value="0"><span class="rangeVal" id="dampVal"></span></label>
   <label title="Simulation speed multiplier">Speed <input id="speedInput" type="range" min="0.1" max="3" step="0.1" value="1"><span class="rangeVal" id="speedVal"></span></label>
   <span id="status"></span>
 </div>
 <canvas id="c"></canvas>
+<div id="ctxMenu" hidden>
+  <div id="ctxTitle"></div>
+  <label title="Weight of this mass (kg) — per-mass, unlike the toolbar's all-masses slider">Mass <input id="ctxMass" type="range" min="0.1" max="5" step="0.1"><span class="rangeVal" id="ctxMassVal"></span></label>
+  <label id="ctxLeftRow" hidden title="Spring rate of the coupling spring to the left neighbour (N/m)">Spring ← <input id="ctxKLeft" type="range" min="0" max="10" step="0.1"><span class="rangeVal" id="ctxKLeftVal"></span></label>
+  <label id="ctxRightRow" hidden title="Spring rate of the coupling spring to the right neighbour (N/m)">Spring → <input id="ctxKRight" type="range" min="0" max="10" step="0.1"><span class="rangeVal" id="ctxKRightVal"></span></label>
+  <label id="ctxWallRow" hidden title="Spring rate of the wall spring — shared by both walls (N/m)">Wall spring <input id="ctxKWall" type="range" min="0.5" max="25" step="0.5"><span class="rangeVal" id="ctxKWallVal"></span></label>
+  <button id="ctxDelete" title="Remove this mass from the chain">Remove this mass</button>
+</div>
 <div id="supportBtns" style="position:fixed;right:12px;bottom:12px;z-index:6;display:flex;flex-direction:column;gap:8px;align-items:flex-end"><a href="https://github.com/blaze157/tool-ideas/discussions/new/choose" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:6px;background:#2f6fb3;color:#fff;font:600 13px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35)">💡 Request a tool</a><a href="https://ko-fi.com/kylebooth" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:6px;background:#29ABE0;color:#fff;font:600 13px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35)">☕ Support on Ko-Fi</a></div>
 <script>
 "use strict";
 const canvas=document.getElementById('c');
 const ctx=canvas.getContext('2d');
 const statusEl=document.getElementById('status');
+
+// ---------- right-click menu: per-mass weight, per-spring spring rates, remove ----------
+// declared up here (before demo() runs) because setN/addMassAt/removeMass call closeCtxMenu()
+const ctxMenu=document.getElementById('ctxMenu');
+const ctxTitle=document.getElementById('ctxTitle');
+const ctxMass=document.getElementById('ctxMass'),ctxMassVal=document.getElementById('ctxMassVal');
+const ctxLeftRow=document.getElementById('ctxLeftRow'),ctxLeft=document.getElementById('ctxKLeft'),ctxLeftVal=document.getElementById('ctxKLeftVal');
+const ctxRightRow=document.getElementById('ctxRightRow'),ctxRight=document.getElementById('ctxKRight'),ctxRightVal=document.getElementById('ctxKRightVal');
+const ctxWallRow=document.getElementById('ctxWallRow'),ctxWall=document.getElementById('ctxKWall'),ctxWallVal=document.getElementById('ctxKWallVal');
+let ctxIdx=-1;
+// The single invalidation point for the menu: every structural change (setN/addMassAt/removeMass/
+// Clear/demo) calls closeCtxMenu(), so no menu can outlive the masses it targets. The slider
+// handlers' bounds check (ctxWrite below) is defence-in-depth on top, not the primary guard.
+function closeCtxMenu(){ctxMenu.hidden=true;ctxIdx=-1;}
+function openCtxMenu(i,cx,cy){
+  ctxIdx=i;
+  const n=xs.length;
+  ctxTitle.textContent='Mass '+(i+1)+' of '+n;
+  ctxMass.value=String(ms[i]);ctxMassVal.textContent=ms[i].toFixed(1)+' kg';
+  ctxLeftRow.hidden=!(i>0);
+  if(i>0){ctxLeft.value=String(kcs[i-1]);ctxLeftVal.textContent=kcs[i-1].toFixed(1)+' N/m';}
+  ctxRightRow.hidden=!(i<n-1);
+  if(i<n-1){ctxRight.value=String(kcs[i]);ctxRightVal.textContent=kcs[i].toFixed(1)+' N/m';}
+  const isEnd=(i===0||i===n-1);
+  ctxWallRow.hidden=!isEnd;
+  if(isEnd){ctxWall.value=String(kWall);ctxWallVal.textContent=kWall.toFixed(1)+' N/m';}
+  ctxMenu.hidden=false;
+  const r=ctxMenu.getBoundingClientRect();
+  ctxMenu.style.left=Math.max(8,Math.min(cx,W-r.width-8))+'px';
+  ctxMenu.style.top=Math.max(8,Math.min(cy,H-r.height-8))+'px';
+}
+// Single validated write path for the menu sliders (style-critic 2026-12-21): ctxIdx is the menu's
+// target mass (-1 when closed); the bounds check is written once here instead of per-handler.
+function ctxWrite(arr,idx,v){if(idx<0||idx>=arr.length)return false;arr[idx]=v;return true;}
+ctxMass.addEventListener('input',()=>{if(ctxWrite(ms,ctxIdx,+ctxMass.value))ctxMassVal.textContent=ms[ctxIdx].toFixed(1)+' kg';});
+ctxLeft.addEventListener('input',()=>{if(ctxWrite(kcs,ctxIdx-1,+ctxLeft.value))ctxLeftVal.textContent=kcs[ctxIdx-1].toFixed(1)+' N/m';});
+ctxRight.addEventListener('input',()=>{if(ctxWrite(kcs,ctxIdx,+ctxRight.value))ctxRightVal.textContent=kcs[ctxIdx].toFixed(1)+' N/m';});
+ctxWall.addEventListener('input',()=>{const v=+ctxWall.value;kWall=v;ctxWallVal.textContent=v.toFixed(1)+' N/m';const kb=document.getElementById('kInput');kb.value=String(v);kb.dispatchEvent(new Event('input',{bubbles:true}));});
+document.getElementById('ctxDelete').addEventListener('click',()=>{const i=ctxIdx;closeCtxMenu();if(i>=0&&i<xs.length)removeMass(i);});
+// close on any pointer-down outside the menu, window blur, or resize (wheel + Escape close at their own listeners)
+window.addEventListener('pointerdown',e=>{if(!ctxMenu.hidden&&!ctxMenu.contains(e.target))closeCtxMenu();},true);
+window.addEventListener('blur',closeCtxMenu);
 
 // ---------- state ----------
 const PX_PER_M=120;               // world scale: 1 metre = 120 px
@@ -48,7 +105,8 @@ const CHART_H=120;               // displacement-vs-time strip chart height (CSS
 const CHART_WINDOW=8;             // seconds of history shown in the chart
 const PALETTE=['#5a9ce0','#c484fc','#4fc08d','#e8a33d','#fc6d6d','#5fd0d0','#f06ec0','#b8c24a'];
 let xs=[],vs=[];                  // displacement (m, from equilibrium) and velocity (m/s) per mass
-let kWall=8,kCoup=3,massAll=1,damping=0,timeScale=1;
+let ms=[],kcs=[];                 // per-mass weight (kg); per-spring coupling stiffness — kcs[j] joins masses j and j+1
+let kWall=8,defaultKc=3,defaultMass=1,damping=0,timeScale=1;
 let running=true;
 let W=0,H=0,DPR=1;
 let viewScale=1,viewOX=0,viewOY=0;
@@ -58,10 +116,11 @@ const activePointers=new Map();   // pointerId → {x,y} (multi-touch)
 let gesture=null;                 // two-finger pan+pinch: {d0,cx,cy,ox0,oy0,s0}
 let lastTap={key:'',t:0};         // touch double-tap-to-remove
 let pendingTapAdd=null;           // touch tap-on-empty adds on release
+let longPressTimer=null,longPressX=0,longPressY=0; // touch long-press opens the mass menu (parity with right-click — ui-critic 2026-12-21)
 let simTime=0;
 let chartSamples=[];              // {t, xs:[...]} — cleared whenever the chain length changes
 let chartAnchor=0.5;             // metres-per-half-band scale anchor: quantised ratchet so the trace does not "breathe" under auto-rescaling (ui-critic round 1, finding 1)
-const HINT='Drag a mass sideways and release to make it oscillate · click or tap empty space to add a mass · right-click, or double-tap on touch, removes one · the Masses slider grows or shrinks the chain · middle-drag or two-finger drag pans · scroll or pinch zooms · R or Reset restores the view · Space pauses · C clears · D loads the beats demo';
+const HINT='Drag a mass sideways and release to make it oscillate · click or tap empty space to add a mass · right-click a mass — or long-press on touch — for its menu (weight · spring rates · remove) · double-tap on touch removes one · the Masses slider grows or shrinks the chain · middle-drag or two-finger drag pans · scroll or pinch zooms · R or Reset restores the view · Space pauses · C clears · D loads the beats demo';
 function updateZoomStatus(){statusEl.textContent=HINT+(viewScale!==1?'  ·  zoom '+Math.round(viewScale*100)+'%':'');}
 statusEl.title='x = displacement from equilibrium · v = velocity · KE = kinetic energy of the hovered mass · E = total mechanical energy · T_beat = energy-sloshing period (two-mass chain)';
 
@@ -72,8 +131,8 @@ function bindSlider(id,valId,fmt,apply){
   inp.addEventListener('input',sync);sync();
 }
 bindSlider('kInput','kVal',v=>v.toFixed(1)+' N/m',v=>{kWall=v;});
-bindSlider('kcInput','kcVal',v=>v.toFixed(1)+' N/m',v=>{kCoup=v;});
-bindSlider('massInput','massVal',v=>v.toFixed(1)+' kg',v=>{massAll=v;});
+bindSlider('kcInput','kcVal',v=>v.toFixed(1)+' N/m',v=>{defaultKc=v;for(let j=0;j<kcs.length;j++)kcs[j]=v;});
+bindSlider('massInput','massVal',v=>v.toFixed(1)+' kg',v=>{defaultMass=v;for(let i=0;i<ms.length;i++)ms[i]=v;});
 bindSlider('dampInput','dampVal',v=>v.toFixed(2),v=>{damping=v;});
 bindSlider('speedInput','speedVal',v=>'×'+v.toFixed(1),v=>{timeScale=v;});
 const nInput=document.getElementById('nInput'),nVal=document.getElementById('nVal');
@@ -81,10 +140,13 @@ function syncNMass(){nVal.textContent=String(xs.length);if(+nInput.value!==xs.le
 nInput.addEventListener('input',()=>{setN(+nInput.value);});
 function setN(n){
   n=Math.max(0,Math.min(8,n|0));
-  while(xs.length<n){xs.push(0);vs.push(0);}
-  if(xs.length>n){xs.length=n;vs.length=n;}
+  while(xs.length<n){xs.push(0);vs.push(0);ms.push(defaultMass);}
+  if(xs.length>n){xs.length=n;vs.length=n;ms.length=n;}
+  while(kcs.length<Math.max(0,n-1))kcs.push(defaultKc); // new springs take the current default kc
+  if(kcs.length>Math.max(0,n-1))kcs.length=Math.max(0,n-1);
   // a shrink can orphan a held drag (stale index) — cancel it cleanly instead of relying on scattered guards
   if(dragState&&dragState.kind==='mass'&&dragState.i>=xs.length){dragState=null;syncGrab();}
+  closeCtxMenu();
   chartSamples=[];chartAnchor=0.5;hoverIdx=-1;lastTap={key:'',t:0};
   syncNMass();updateZoomStatus();
 }
@@ -96,7 +158,7 @@ let clearTimer=null;
 function disarmClear(){if(clearTimer){clearTimeout(clearTimer);clearTimer=null;}delete clearBtn.dataset.armed;clearBtn.textContent='Clear';clearBtn.classList.remove('active');}
 clearBtn.addEventListener('click',()=>{
   if(clearBtn.dataset.armed){
-    xs=[];vs=[];chartSamples=[];chartAnchor=0.5;hoverIdx=-1;dragState=null;lastTap={key:'',t:0};pendingTapAdd=null;
+    xs=[];vs=[];ms=[];kcs=[];chartSamples=[];chartAnchor=0.5;hoverIdx=-1;dragState=null;lastTap={key:'',t:0};pendingTapAdd=null;closeCtxMenu();
     syncNMass();updateZoomStatus();disarmClear();return;
   }
   clearBtn.dataset.armed='1';clearBtn.textContent='Sure?';clearBtn.classList.add('active');
@@ -125,15 +187,15 @@ demo();
 // Forces on mass i: wall spring (-k·x) on each end mass, coupling spring (-kc·(x_i - x_neighbour))
 // between neighbours, plus viscous damping. Small-oscillation regime by construction (linear springs).
 function chainAccel(x,v,out){
-  const n=x.length,m=massAll;
+  const n=x.length;
   for(let i=0;i<n;i++){
     let F=0;
     if(i===0)F-=kWall*x[0];
     if(i===n-1)F-=kWall*x[n-1];
-    if(i>0)F-=kCoup*(x[i]-x[i-1]);
-    if(i<n-1)F-=kCoup*(x[i]-x[i+1]);
+    if(i>0)F-=kcs[i-1]*(x[i]-x[i-1]);
+    if(i<n-1)F-=kcs[i]*(x[i]-x[i+1]);
     F-=damping*v[i];
-    out[i]=F/m;
+    out[i]=F/ms[i]; // ms[i] >= 0.1 by construction (slider and menu minimums) — no division by zero
   }
 }
 function rk4Step(h){
@@ -175,15 +237,22 @@ function physics(dt){
 }
 function totalEnergy(){
   let E=0;
-  for(let i=0;i<xs.length;i++)E+=0.5*massAll*vs[i]*vs[i];
+  for(let i=0;i<xs.length;i++)E+=0.5*ms[i]*vs[i]*vs[i];
   const n=xs.length;
   if(n>=1){E+=0.5*kWall*xs[0]*xs[0];E+=0.5*kWall*xs[n-1]*xs[n-1];}
-  for(let i=0;i<n-1;i++){const d=xs[i+1]-xs[i];E+=0.5*kCoup*d*d;}
+  for(let i=0;i<n-1;i++){const d=xs[i+1]-xs[i];E+=0.5*kcs[i]*d*d;}
   return E;
 }
-function beatPeriod(){ // two-mass chain: ω₁=√(k/m), ω₂=√((k+2kc)/m)
+function beatPeriod(){ // two-mass chain: normal-mode frequencies from the 2×2 system-matrix eigenvalues
+  // (reduces to ω₁=√(k/m), ω₂=√((k+2kc)/m) when both weights are equal)
   if(xs.length!==2)return NaN;
-  const w1=Math.sqrt(kWall/massAll),w2=Math.sqrt((kWall+2*kCoup)/massAll);
+  const m0=ms[0],m1=ms[1],kc=kcs[0],kw=kWall;
+  const a11=-(kw+kc)/m0,a22=-(kw+kc)/m1,a12=-kc/m0,a21=-kc/m1; // true system matrix M⁻¹K (off-diagonals negative)
+  const tr=a11+a22,det=a11*a22-a12*a21;
+  const disc=tr*tr-4*det;
+  if(disc<0)return NaN; // cannot happen for positive weights/stiffnesses; guard anyway
+  const l1=(tr+Math.sqrt(disc))/2,l2=(tr-Math.sqrt(disc))/2;
+  const w1=Math.sqrt(Math.max(0,-Math.max(l1,l2))),w2=Math.sqrt(Math.max(0,-Math.min(l1,l2)));
   const dw=Math.abs(w2-w1);
   return dw>1e-9?2*Math.PI/dw:Infinity;
 }
@@ -202,12 +271,28 @@ function clampX(i,d){ // displacement bounds for mass i: keep 0.25 m clearance f
 function addMassAt(wx){ // wx in world px; insert at the chain slot nearest the click
   const n=xs.length;
   const q=Math.max(1,Math.min(n+1,Math.round(wx/(SPACING*PX_PER_M)))); // 1-based slot for the new mass
-  xs.splice(q-1,0,0);vs.splice(q-1,0,0);
-  xs[q-1]=clampX(q-1,(wx-q*SPACING*PX_PER_M)/PX_PER_M); // clamp against the NEW neighbours
+  const p=q-1; // 0-based insertion index in the new array
+  xs.splice(p,0,0);vs.splice(p,0,0);ms.splice(p,0,defaultMass);
+  // spring bookkeeping: an interior insert splits the spring that used to join the new mass's
+  // neighbours into two (both take the default kc); an end insert appends/prepends one spring
+  if(xs.length===1)kcs.length=0;
+  else if(p===0)kcs.unshift(defaultKc);
+  else if(p===xs.length-1)kcs.push(defaultKc);
+  else kcs.splice(p-1,1,defaultKc,defaultKc);
+  xs[p]=clampX(p,(wx-p*SPACING*PX_PER_M)/PX_PER_M); // clamp against the NEW neighbours
+  closeCtxMenu();
   chartSamples=[];chartAnchor=0.5;hoverIdx=-1;syncNMass();updateZoomStatus();
 }
 function removeMass(i){
-  xs.splice(i,1);vs.splice(i,1);
+  xs.splice(i,1);vs.splice(i,1);ms.splice(i,1);
+  // spring bookkeeping: removing an end mass drops its one touching spring; removing an interior
+  // mass merges its two coupling springs into one (default kc). Length invariant: kcs.length === max(0, n-1)
+  const n=xs.length;
+  if(n===0)kcs.length=0;
+  else if(i===0)kcs.shift();
+  else if(i===n)kcs.pop();
+  else kcs.splice(i-1,2,defaultKc);
+  closeCtxMenu();
   chartSamples=[];chartAnchor=0.5;hoverIdx=-1;dragState=null;lastTap={key:'',t:0};pendingTapAdd=null;
   syncNMass();updateZoomStatus();
 }
@@ -216,7 +301,7 @@ canvas.addEventListener('pointerdown',e=>{
   if(e.button===2)return; // right button handled by contextmenu
   activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(activePointers.size===2){ // two-finger gesture: pan + pinch (cancels any single-pointer drag)
-    endDrag();pendingTapAdd=null;
+    endDrag();pendingTapAdd=null;clearLongPress();
     const pts=[...activePointers.values()];
     gesture={d0:Math.max(1,Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)),cx:(pts[0].x+pts[1].x)/2,cy:(pts[0].y+pts[1].y)/2,ox0:viewOX,oy0:viewOY,s0:viewScale};
     syncGrab();
@@ -232,14 +317,18 @@ canvas.addEventListener('pointerdown',e=>{
   }
   const hit=nearestMass(w.x,w.y,hitRadius(e.pointerType));
   if(hit>=0){
-    if(e.pointerType==='touch'){ // double-tap a mass to remove it (touch equivalent of right-click)
+    if(e.pointerType==='touch'){ // double-tap a mass to remove it (the touch removal gesture)
       const key='m:'+xs.length+':'+hit;
       const now=performance.now();
       if(lastTap.key===key&&now-lastTap.t<400){
         removeMass(hit);
-        lastTap={key:'',t:0};activePointers.delete(e.pointerId);return;
+        lastTap={key:'',t:0};clearLongPress();activePointers.delete(e.pointerId);return;
       }
       lastTap={key:key,t:now};
+      // long-press (~550ms, cancel on move) opens the same menu as right-click — touch parity
+      longPressX=e.clientX;longPressY=e.clientY;
+      clearLongPress();
+      longPressTimer=setTimeout(()=>{longPressTimer=null;if(dragState&&dragState.kind==='mass'&&dragState.i===hit)openCtxMenu(hit,e.clientX,e.clientY);},550);
     }
     dragState={kind:'mass',i:hit,hx:xs[hit]};
     vs[hit]=0;
@@ -251,6 +340,7 @@ canvas.addEventListener('pointerdown',e=>{
 });
 canvas.addEventListener('pointermove',e=>{
   if(activePointers.has(e.pointerId))activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(longPressTimer&&Math.hypot(e.clientX-longPressX,e.clientY-longPressY)>12){clearLongPress();}
   if(gesture&&activePointers.size>=2){
     const pts=[...activePointers.values()];
     const d=Math.max(1,Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y));
@@ -281,30 +371,34 @@ canvas.addEventListener('pointermove',e=>{
   hoverIdx=hit;
   if(hit>=0){
     const beat=beatPeriod();
-    statusEl.textContent='Mass '+(hit+1)+'/'+xs.length+' — x '+(xs[hit]>=0?'+':'')+xs[hit].toFixed(2)+' m · v '+vs[hit].toFixed(2)+' m/s · KE '+ (0.5*massAll*vs[hit]*vs[hit]).toFixed(2)+' J · total E '+totalEnergy().toFixed(2)+' J'+(xs.length===2?' · T_beat '+(isFinite(beat)?beat.toFixed(1)+' s':'∞'):'')+'  •  '+HINT;
+    statusEl.textContent='Mass '+(hit+1)+'/'+xs.length+' — x '+(xs[hit]>=0?'+':'')+xs[hit].toFixed(2)+' m · v '+vs[hit].toFixed(2)+' m/s · KE '+ (0.5*ms[hit]*vs[hit]*vs[hit]).toFixed(2)+' J · total E '+totalEnergy().toFixed(2)+' J'+(xs.length===2?' · T_beat '+(isFinite(beat)?beat.toFixed(1)+' s':'∞'):'')+'  •  '+HINT;
   }else{
     updateZoomStatus();
   }
 });
 function syncGrab(){canvas.classList.toggle('grabbing',!!dragState||!!gesture);}
 function endDrag(){dragState=null;}
-function releasePointer(e){activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;if(pendingTapAdd&&!gesture){const wx=pendingTapAdd.wx;pendingTapAdd=null;addMassAt(wx);}endDrag();syncGrab();}
+function clearLongPress(){if(longPressTimer){clearTimeout(longPressTimer);longPressTimer=null;}}
+function releasePointer(e){clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;if(pendingTapAdd&&!gesture){const wx=pendingTapAdd.wx;pendingTapAdd=null;addMassAt(wx);}endDrag();syncGrab();}
 canvas.addEventListener('pointerup',releasePointer);
-canvas.addEventListener('pointercancel',e=>{activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
+canvas.addEventListener('pointercancel',e=>{clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
 // capture loss without cancel/up (rare) must not leave a pending tap-add armed (correctness-critic 2026-12-21)
-canvas.addEventListener('lostpointercapture',e=>{activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
-window.addEventListener('blur',()=>{activePointers.clear();gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
+canvas.addEventListener('lostpointercapture',e=>{clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
+window.addEventListener('blur',()=>{clearLongPress();activePointers.clear();gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
 
 canvas.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault();}); // stop middle-click autoscroll
 canvas.addEventListener('contextmenu',e=>{
   e.preventDefault();
   const w=toWorld(e.clientX,e.clientY);
-  const hit=nearestMass(w.x,w.y,hitRadius(e.pointerType)); // contextmenu is mouse-only; helper keeps one convention
-  if(hit>=0)removeMass(hit);
+  // contextmenu is MouseEvent-based in most browsers (pointerType undefined -> mouse radius);
+  // browsers that expose pointerType on long-press get the touch radius — the helper resolves either
+  const hit=nearestMass(w.x,w.y,hitRadius(e.pointerType));
+  if(hit>=0)openCtxMenu(hit,e.clientX,e.clientY);
+  else closeCtxMenu();
 });
 
 canvas.addEventListener('wheel',e=>{
-  e.preventDefault();
+  e.preventDefault();closeCtxMenu();
   let dy=e.deltaY;if(e.deltaMode===1)dy*=16;
   const ns=Math.max(0.25,Math.min(6,viewScale*Math.exp(-dy*0.0015)));
   const kk=ns/viewScale;
@@ -324,6 +418,7 @@ function resetView(){
 }
 window.addEventListener('keydown',e=>{
   if(e.target&&(e.target.tagName==='TEXTAREA'||(e.target.tagName==='INPUT'&&e.target.type!=='range')))return; // range sliders keep arrow-key tuning but don't swallow shortcuts
+  if(e.key==='Escape'){closeCtxMenu();return;}
   if(e.key===' '){e.preventDefault();setRunning(!running);}
   else if(e.key==='r'||e.key==='R'){resetView();}
   else if(e.key==='d'||e.key==='D'){demo();}
@@ -427,21 +522,22 @@ function frame(now){
     ctx.strokeStyle='#2a303a';ctx.lineWidth=VS;ctx.beginPath();
     for(let i=0;i<n;i++){const ex=(i+1)*SPACING*PX_PER_M;ctx.moveTo(ex,-5*VS);ctx.lineTo(ex,5*VS);}
     ctx.stroke();
-    // springs + walls
+    // springs + walls — each spring exactly once: a wall spring per end mass, one coupling spring per
+    // neighbouring pair (drawing every mass's left+right springs doubled each coupling spring, and
+    // left the right wall with no spring at all — user-reported 2026-12-21)
     drawWall(wallL(),-1);drawWall(wallR(),1);
+    const isHot=i=>(i===hoverIdx)||(dragState&&dragState.kind==='mass'&&dragState.i===i);
     for(let i=0;i<n;i++){
       const mx=massWorldX(i);
-      const left=i===0?wallL():(massWorldX(i-1)+9*VS);
-      const right=i===n-1?wallR():(massWorldX(i+1)-9*VS);
-      const hot=(i===hoverIdx)||(dragState&&dragState.kind==='mass'&&dragState.i===i);
-      drawSpring(left,mx,hot);
-      if(i<n-1)drawSpring(mx,right,hot);
+      if(i===0)drawSpring(wallL(),mx,isHot(0));
+      if(i===n-1)drawSpring(mx,wallR(),isHot(n-1));
+      if(i<n-1)drawSpring(mx+9*VS,massWorldX(i+1)-9*VS,isHot(i)||isHot(i+1));
     }
     // masses + labels
     ctx.textAlign='center';
     for(let i=0;i<n;i++){
       const mx=massWorldX(i);
-      const hot=(i===hoverIdx)||(dragState&&dragState.kind==='mass'&&dragState.i===i);
+      const hot=isHot(i); // one hot predicate, shared with the spring loop above (style-critic 2026-12-21)
       ctx.fillStyle=PALETTE[i%PALETTE.length];
       ctx.beginPath();ctx.arc(mx,0,9*VS,0,Math.PI*2);ctx.fill();
       ctx.strokeStyle=hot?'#e8a33d':'rgba(20,23,28,.6)';ctx.lineWidth=(hot?3:1.5)*VS;ctx.stroke();
@@ -472,7 +568,7 @@ resetView();
 requestAnimationFrame(frame);
 
 // test hook (harmless in production)
-window.__sim={get n(){return xs.length;},get xs(){return xs;},get vs(){return vs;},get running(){return running;},get viewScale(){return viewScale;},get viewOX(){return viewOX;},get viewOY(){return viewOY;},get dragState(){return dragState;},get hoverIdx(){return hoverIdx;},get simTime(){return simTime;},get kWall(){return kWall;},get kCoup(){return kCoup;},get massAll(){return massAll;},get damping(){return damping;},totalEnergy:totalEnergy,beatPeriod:beatPeriod,massWorldX:massWorldX};
+window.__sim={get n(){return xs.length;},get xs(){return xs;},get vs(){return vs;},get ms(){return ms;},get kcs(){return kcs;},get running(){return running;},get viewScale(){return viewScale;},get viewOX(){return viewOX;},get viewOY(){return viewOY;},get dragState(){return dragState;},get hoverIdx(){return hoverIdx;},get simTime(){return simTime;},get kWall(){return kWall;},get damping(){return damping;},totalEnergy:totalEnergy,beatPeriod:beatPeriod,massWorldX:massWorldX};
 </script>
 </body>
 </html>
