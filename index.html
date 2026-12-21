@@ -34,7 +34,7 @@ label{font-size:13px;color:#9fb0c6;display:flex;align-items:center;gap:5px}
   <span id="status"></span>
 </div>
 <canvas id="c"></canvas>
-<div id="supportBtns" style="position:fixed;right:12px;bottom:12px;z-index:6;display:flex;flex-direction:column;gap:8px;align-items:flex-end"><a href="https://github.com/blaze157/tool-ideas/discussions/new/choose" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;background:#2f6fb3;color:#fff;font:600 13px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35)">💡 Request a tool</a><a href="https://ko-fi.com/kylebooth" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;background:#29ABE0;color:#fff;font:600 13px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35)">☕ Support on Ko-Fi</a></div>
+<div id="supportBtns" style="position:fixed;right:12px;bottom:12px;z-index:6;display:flex;flex-direction:column;gap:8px;align-items:flex-end"><a href="https://github.com/blaze157/tool-ideas/discussions/new/choose" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:6px;background:#2f6fb3;color:#fff;font:600 13px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35)">💡 Request a tool</a><a href="https://ko-fi.com/kylebooth" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:6px;background:#29ABE0;color:#fff;font:600 13px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35)">☕ Support on Ko-Fi</a></div>
 <script>
 "use strict";
 const canvas=document.getElementById('c');
@@ -83,6 +83,8 @@ function setN(n){
   n=Math.max(0,Math.min(8,n|0));
   while(xs.length<n){xs.push(0);vs.push(0);}
   if(xs.length>n){xs.length=n;vs.length=n;}
+  // a shrink can orphan a held drag (stale index) — cancel it cleanly instead of relying on scattered guards
+  if(dragState&&dragState.kind==='mass'&&dragState.i>=xs.length){dragState=null;syncGrab();}
   chartSamples=[];chartAnchor=0.5;hoverIdx=-1;lastTap={key:'',t:0};
   syncNMass();updateZoomStatus();
 }
@@ -189,6 +191,7 @@ function beatPeriod(){ // two-mass chain: ω₁=√(k/m), ω₂=√((k+2kc)/m)
 // ---------- interaction ----------
 function toWorld(sx,sy){return {x:(sx-viewOX)/viewScale,y:(sy-viewOY)/viewScale};}
 function nearestMass(x,y,r){r/=viewScale;let best=-1,bd=r*r;xs.forEach((_,i)=>{const mx=massWorldX(i);const d=(mx-x)*(mx-x)+(0-y)*(0-y);if(d<bd){bd=d;best=i;}});return best;}
+function hitRadius(pointerType){return pointerType==='touch'?30:18;} // single source of truth for every hit test (style-critic 2026-12-21)
 function clampX(i,d){ // displacement bounds for mass i: keep 0.25 m clearance from neighbours and walls.
   // Neighbour j sits SPACING away in equilibrium, so its displacement bound is offset by ∓SPACING.
   const n=xs.length,gap=0.25;
@@ -227,8 +230,7 @@ canvas.addEventListener('pointerdown',e=>{
     syncGrab();
     return;
   }
-  const hitR=e.pointerType==='touch'?30:18;
-  const hit=nearestMass(w.x,w.y,hitR);
+  const hit=nearestMass(w.x,w.y,hitRadius(e.pointerType));
   if(hit>=0){
     if(e.pointerType==='touch'){ // double-tap a mass to remove it (touch equivalent of right-click)
       const key='m:'+xs.length+':'+hit;
@@ -275,7 +277,7 @@ canvas.addEventListener('pointermove',e=>{
     chartSamples=[];
     return;
   }
-  const hit=nearestMass(w.x,w.y,18);
+  const hit=nearestMass(w.x,w.y,hitRadius(e.pointerType));
   hoverIdx=hit;
   if(hit>=0){
     const beat=beatPeriod();
@@ -289,13 +291,15 @@ function endDrag(){dragState=null;}
 function releasePointer(e){activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;if(pendingTapAdd&&!gesture){const wx=pendingTapAdd.wx;pendingTapAdd=null;addMassAt(wx);}endDrag();syncGrab();}
 canvas.addEventListener('pointerup',releasePointer);
 canvas.addEventListener('pointercancel',e=>{activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
+// capture loss without cancel/up (rare) must not leave a pending tap-add armed (correctness-critic 2026-12-21)
+canvas.addEventListener('lostpointercapture',e=>{activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
 window.addEventListener('blur',()=>{activePointers.clear();gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
 
 canvas.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault();}); // stop middle-click autoscroll
 canvas.addEventListener('contextmenu',e=>{
   e.preventDefault();
   const w=toWorld(e.clientX,e.clientY);
-  const hit=nearestMass(w.x,w.y,20);
+  const hit=nearestMass(w.x,w.y,hitRadius(e.pointerType)); // contextmenu is mouse-only; helper keeps one convention
   if(hit>=0)removeMass(hit);
 });
 
@@ -313,7 +317,9 @@ canvas.addEventListener('wheel',e=>{
 function resetView(){
   viewScale=1;
   viewOX=W/2-((xs.length+1)/2)*SPACING*PX_PER_M*viewScale;
-  viewOY=(H-CHART_H)/2;
+  // centre the equilibrium axis in the band actually visible below the fixed toolbar (correctness-critic 2026-12-21)
+  const th=document.getElementById('toolbar').offsetHeight||44;
+  viewOY=th+(H-CHART_H-th)/2;
   updateZoomStatus();
 }
 window.addEventListener('keydown',e=>{
@@ -359,8 +365,9 @@ function pushChart(){
   // scene, so the trace amplitude is stable (no rendering "breathing"); scene changes reset it
   let obs=0;for(const v of xs)obs=Math.max(obs,Math.abs(v));
   chartAnchor=Math.max(chartAnchor,Math.max(0.5,Math.ceil(obs/0.25)*0.25));
+  // time-based trim, the only trimming mechanism: samples older than CHART_WINDOW in SIM time are
+  // dropped on every push, so history spans a constant sim-time window at any speed setting
   while(chartSamples.length&&simTime-chartSamples[0].t>CHART_WINDOW)chartSamples.shift();
-  if(chartSamples.length>5000)chartSamples.shift();
 }
 function drawChart(){
   ctx.setTransform(DPR,0,0,DPR,0,0);
@@ -382,7 +389,6 @@ function drawChart(){
       ctx.beginPath();
       let started=false;
       for(const s of chartSamples){
-        if(s.xs.length!==xs.length)continue;
         const px=(s.t-t0)/CHART_WINDOW*W;
         const py=mid-s.xs[i]*sc;
         if(!started){ctx.moveTo(px,py);started=true;}else ctx.lineTo(px,py);
@@ -456,7 +462,8 @@ function frame(now){
   }
   if(!n){
     ctx.fillStyle='#6d829e';ctx.font='14px system-ui,sans-serif';
-    ctx.fillText('No masses — click or tap anywhere to add one, or press D for the beats demo',W/2,(H-CHART_H)/2);
+    const th=document.getElementById('toolbar').offsetHeight||44;
+    ctx.fillText('No masses — click or tap anywhere to add one, or press D for the beats demo',W/2,th+(H-CHART_H-th)/2);
   }
 
   requestAnimationFrame(frame);
