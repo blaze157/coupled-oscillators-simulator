@@ -57,7 +57,7 @@ const ctx=canvas.getContext('2d');
 const statusEl=document.getElementById('status');
 
 // ---------- right-click menu: per-mass weight, per-spring spring rates, remove ----------
-// declared up here (before demo() runs) because setN/addMassAt/removeMass call closeCtxMenu()
+// declared up here (before demo() runs) because setN/removeMass call closeCtxMenu()
 const ctxMenu=document.getElementById('ctxMenu');
 const ctxTitle=document.getElementById('ctxTitle');
 const ctxMass=document.getElementById('ctxMass'),ctxMassVal=document.getElementById('ctxMassVal');
@@ -65,7 +65,7 @@ const ctxLeftRow=document.getElementById('ctxLeftRow'),ctxLeft=document.getEleme
 const ctxRightRow=document.getElementById('ctxRightRow'),ctxRight=document.getElementById('ctxKRight'),ctxRightVal=document.getElementById('ctxKRightVal');
 const ctxWallRow=document.getElementById('ctxWallRow'),ctxWall=document.getElementById('ctxKWall'),ctxWallVal=document.getElementById('ctxKWallVal');
 let ctxIdx=-1;
-// The single invalidation point for the menu: every structural change (setN/addMassAt/removeMass/
+// The single invalidation point for the menu: every structural change (setN/removeMass/
 // Clear/demo) calls closeCtxMenu(), so no menu can outlive the masses it targets. The slider
 // handlers' bounds check (ctxWrite below) is defence-in-depth on top, not the primary guard.
 function closeCtxMenu(){ctxMenu.hidden=true;ctxIdx=-1;}
@@ -115,12 +115,11 @@ let dragState=null;               // {kind:'mass'|'pan', i, hx, sx,sy,ox,oy}
 const activePointers=new Map();   // pointerId → {x,y} (multi-touch)
 let gesture=null;                 // two-finger pan+pinch: {d0,cx,cy,ox0,oy0,s0}
 let lastTap={key:'',t:0};         // touch double-tap-to-remove
-let pendingTapAdd=null;           // touch tap-on-empty adds on release
 let longPressTimer=null,longPressX=0,longPressY=0; // touch long-press opens the mass menu (parity with right-click — ui-critic 2026-12-21)
 let simTime=0;
 let chartSamples=[];              // {t, xs:[...]} — cleared whenever the chain length changes
 let chartAnchor=0.5;             // metres-per-half-band scale anchor: quantised ratchet so the trace does not "breathe" under auto-rescaling (ui-critic round 1, finding 1)
-const HINT='Drag a mass sideways and release to make it oscillate · click or tap empty space to add a mass · right-click a mass — or long-press on touch — for its menu (weight · spring rates · remove) · double-tap on touch removes one · the Masses slider grows or shrinks the chain · middle-drag or two-finger drag pans · scroll or pinch zooms · R or Reset restores the view · Space pauses · C clears · D loads the beats demo';
+const HINT='Drag a mass sideways and release to make it oscillate · right-click a mass — or long-press on touch — for its menu (weight · spring rates · remove) · double-tap on touch removes one · the Masses slider grows or shrinks the chain · middle-drag or two-finger drag pans · scroll or pinch zooms · R or Reset restores the view · Space pauses · C clears · D loads the beats demo';
 function updateZoomStatus(){statusEl.textContent=HINT+(viewScale!==1?'  ·  zoom '+Math.round(viewScale*100)+'%':'');}
 statusEl.title='x = displacement from equilibrium · v = velocity · KE = kinetic energy of the hovered mass · E = total mechanical energy · T_beat = energy-sloshing period (two-mass chain)';
 
@@ -158,7 +157,7 @@ let clearTimer=null;
 function disarmClear(){if(clearTimer){clearTimeout(clearTimer);clearTimer=null;}delete clearBtn.dataset.armed;clearBtn.textContent='Clear';clearBtn.classList.remove('active');}
 clearBtn.addEventListener('click',()=>{
   if(clearBtn.dataset.armed){
-    xs=[];vs=[];ms=[];kcs=[];chartSamples=[];chartAnchor=0.5;hoverIdx=-1;dragState=null;lastTap={key:'',t:0};pendingTapAdd=null;closeCtxMenu();
+    xs=[];vs=[];ms=[];kcs=[];chartSamples=[];chartAnchor=0.5;hoverIdx=-1;dragState=null;lastTap={key:'',t:0};closeCtxMenu();
     syncNMass();updateZoomStatus();disarmClear();return;
   }
   clearBtn.dataset.armed='1';clearBtn.textContent='Sure?';clearBtn.classList.add('active');
@@ -176,7 +175,7 @@ function wallL(){return 0;}
 function wallR(){return (xs.length+1)*SPACING*PX_PER_M;}
 
 function demo(){
-  hoverIdx=-1;dragState=null;lastTap={key:'',t:0};pendingTapAdd=null;
+  hoverIdx=-1;dragState=null;lastTap={key:'',t:0};
   setN(2);
   xs[0]=0.9;xs[1]=0;vs[0]=0;vs[1]=0; // classic beats: displace one mass, watch energy slosh
   chartSamples=[];chartAnchor=0.5;resetView();
@@ -268,21 +267,6 @@ function clampX(i,d){ // displacement bounds for mass i: keep 0.25 m clearance f
   const hi=i===n-1?(SPACING-gap):(xs[i+1]+(SPACING-gap));
   return Math.max(lo,Math.min(hi,d));
 }
-function addMassAt(wx){ // wx in world px; insert at the chain slot nearest the click
-  const n=xs.length;
-  const q=Math.max(1,Math.min(n+1,Math.round(wx/(SPACING*PX_PER_M)))); // 1-based slot for the new mass
-  const p=q-1; // 0-based insertion index in the new array
-  xs.splice(p,0,0);vs.splice(p,0,0);ms.splice(p,0,defaultMass);
-  // spring bookkeeping: an interior insert splits the spring that used to join the new mass's
-  // neighbours into two (both take the default kc); an end insert appends/prepends one spring
-  if(xs.length===1)kcs.length=0;
-  else if(p===0)kcs.unshift(defaultKc);
-  else if(p===xs.length-1)kcs.push(defaultKc);
-  else kcs.splice(p-1,1,defaultKc,defaultKc);
-  xs[p]=clampX(p,(wx-p*SPACING*PX_PER_M)/PX_PER_M); // clamp against the NEW neighbours
-  closeCtxMenu();
-  chartSamples=[];chartAnchor=0.5;hoverIdx=-1;syncNMass();updateZoomStatus();
-}
 function removeMass(i){
   xs.splice(i,1);vs.splice(i,1);ms.splice(i,1);
   // spring bookkeeping: removing an end mass drops its one touching spring; removing an interior
@@ -293,7 +277,7 @@ function removeMass(i){
   else if(i===n)kcs.pop();
   else kcs.splice(i-1,2,defaultKc);
   closeCtxMenu();
-  chartSamples=[];chartAnchor=0.5;hoverIdx=-1;dragState=null;lastTap={key:'',t:0};pendingTapAdd=null;
+  chartSamples=[];chartAnchor=0.5;hoverIdx=-1;dragState=null;lastTap={key:'',t:0};
   syncNMass();updateZoomStatus();
 }
 
@@ -301,7 +285,7 @@ canvas.addEventListener('pointerdown',e=>{
   if(e.button===2)return; // right button handled by contextmenu
   activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(activePointers.size===2){ // two-finger gesture: pan + pinch (cancels any single-pointer drag)
-    endDrag();pendingTapAdd=null;clearLongPress();
+    endDrag();clearLongPress();
     const pts=[...activePointers.values()];
     gesture={d0:Math.max(1,Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)),cx:(pts[0].x+pts[1].x)/2,cy:(pts[0].y+pts[1].y)/2,ox0:viewOX,oy0:viewOY,s0:viewScale};
     syncGrab();
@@ -333,9 +317,6 @@ canvas.addEventListener('pointerdown',e=>{
     dragState={kind:'mass',i:hit,hx:xs[hit]};
     vs[hit]=0;
     syncGrab();
-  }else{
-    if(e.pointerType==='touch'){pendingTapAdd={sx:e.clientX,sy:e.clientY,wx:w.x,wy:w.y};}
-    else{addMassAt(w.x);}
   }
 });
 canvas.addEventListener('pointermove',e=>{
@@ -352,7 +333,6 @@ canvas.addEventListener('pointermove',e=>{
     updateZoomStatus();
     return;
   }
-  if(pendingTapAdd&&Math.hypot(e.clientX-pendingTapAdd.sx,e.clientY-pendingTapAdd.sy)>12)pendingTapAdd=null;
   const w=toWorld(e.clientX,e.clientY);
   if(dragState){
     if(dragState.kind==='pan'){
@@ -379,12 +359,12 @@ canvas.addEventListener('pointermove',e=>{
 function syncGrab(){canvas.classList.toggle('grabbing',!!dragState||!!gesture);}
 function endDrag(){dragState=null;}
 function clearLongPress(){if(longPressTimer){clearTimeout(longPressTimer);longPressTimer=null;}}
-function releasePointer(e){clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;if(pendingTapAdd&&!gesture){const wx=pendingTapAdd.wx;pendingTapAdd=null;addMassAt(wx);}endDrag();syncGrab();}
+function releasePointer(e){clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;endDrag();syncGrab();}
 canvas.addEventListener('pointerup',releasePointer);
-canvas.addEventListener('pointercancel',e=>{clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
-// capture loss without cancel/up (rare) must not leave a pending tap-add armed (correctness-critic 2026-12-21)
-canvas.addEventListener('lostpointercapture',e=>{clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
-window.addEventListener('blur',()=>{clearLongPress();activePointers.clear();gesture=null;pendingTapAdd=null;endDrag();syncGrab();});
+canvas.addEventListener('pointercancel',e=>{clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;endDrag();syncGrab();});
+// capture loss without cancel/up (rare) must not leave stale drag state (correctness-critic 2026-12-21)
+canvas.addEventListener('lostpointercapture',e=>{clearLongPress();activePointers.delete(e.pointerId);if(activePointers.size<2)gesture=null;endDrag();syncGrab();});
+window.addEventListener('blur',()=>{clearLongPress();activePointers.clear();gesture=null;endDrag();syncGrab();});
 
 canvas.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault();}); // stop middle-click autoscroll
 canvas.addEventListener('contextmenu',e=>{
@@ -559,7 +539,7 @@ function frame(now){
   if(!n){
     ctx.fillStyle='#6d829e';ctx.font='14px system-ui,sans-serif';
     const th=document.getElementById('toolbar').offsetHeight||44;
-    ctx.fillText('No masses — click or tap anywhere to add one, or press D for the beats demo',W/2,th+(H-CHART_H-th)/2);
+    ctx.fillText('No masses — use the Masses slider in the toolbar to add some, or press D for the beats demo',W/2,th+(H-CHART_H-th)/2);
   }
 
   requestAnimationFrame(frame);
